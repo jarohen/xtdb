@@ -6,9 +6,6 @@ import org.apache.arrow.vector.types.TimeUnit
 import org.apache.arrow.vector.types.TimeUnit.*
 import org.apache.arrow.vector.types.pojo.ArrowType
 import xtdb.api.query.IKeyFn
-import xtdb.time.MICRO_HZ
-import xtdb.time.MILLI_HZ
-import xtdb.time.NANO_HZ
 import java.time.LocalTime
 
 internal fun TimeUnit.toInt(value: LocalTime) = when (this) {
@@ -56,12 +53,6 @@ class Time32Vector private constructor(
 
     override fun writeValue0(v: ValueReader) = writeInt(v.readInt())
 
-    fun getMetaDouble(idx: Int) = when(unit) {
-        SECOND -> getInt(idx).toDouble()
-        MILLISECOND -> getInt(idx) / (MILLI_HZ.toDouble())
-        else -> error("invalid unit")
-    }
-
     override fun openSlice(al: BufferAllocator) =
         Time32Vector(al, unit, validityBuffer?.openSlice(al), dataBuffer.openSlice(al), valueCount)
 
@@ -94,13 +85,6 @@ class Time64Vector private constructor(
     }
 
     override fun writeValue0(v: ValueReader) = writeLong(v.readLong())
-
-    fun getMetaDouble(idx: Int) =
-        getLong(idx) / when (unit) {
-            MICROSECOND -> MICRO_HZ
-            NANOSECOND -> NANO_HZ
-            else -> error("unsupported unit")
-        }.toDouble()
 
     override fun openSlice(al: BufferAllocator) =
         Time64Vector(al, unit, validityBuffer?.openSlice(al), dataBuffer.openSlice(al), valueCount)

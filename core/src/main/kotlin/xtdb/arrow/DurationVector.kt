@@ -8,9 +8,7 @@ import org.apache.arrow.vector.types.pojo.ArrowType
 import xtdb.api.query.IKeyFn
 import xtdb.arrow.VectorIndirection.Mask
 import xtdb.arrow.agg.GroupMapping
-import xtdb.time.MICRO_HZ
-import xtdb.time.MILLI_HZ
-import xtdb.time.NANO_HZ
+import xtdb.metadata.metaDouble
 import xtdb.time.hz
 import xtdb.util.Hasher
 import java.time.Duration
@@ -86,15 +84,7 @@ class DurationVector private constructor(
         }
     }
 
-    fun getMetaDouble(idx: Int) =
-        when (unit) {
-            SECOND -> getLong(idx).toDouble()
-            MILLISECOND -> getLong(idx) / MILLI_HZ.toDouble()
-            MICROSECOND -> getLong(idx) / MICRO_HZ.toDouble()
-            NANOSECOND -> getLong(idx) / NANO_HZ.toDouble()
-        }
-
-    override fun hashCode0(idx: Int, hasher: Hasher) = hasher.hash(getMetaDouble(idx))
+    override fun hashCode0(idx: Int, hasher: Hasher) = hasher.hash(metaDouble(idx))
 
     override fun openSlice(al: BufferAllocator) =
         DurationVector(al, valueCount, unit, validityBuffer?.openSlice(al), dataBuffer.openSlice(al))

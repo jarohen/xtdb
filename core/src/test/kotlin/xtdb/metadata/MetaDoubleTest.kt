@@ -37,7 +37,7 @@ class MetaDoubleTest {
     fun `a date-day row is its day's epoch seconds`(al: BufferAllocator) {
         DateDayVector(al, false).use { vec ->
             listOf(19_494, -1, 0).forEach { vec.writeInt(it) }
-            assertEquals(listOf(1.6842816E9, -86_400.0, 0.0), (0 until 3).map { vec.getMetaDouble(it) })
+            assertEquals(listOf(1.6842816E9, -86_400.0, 0.0), (0 until 3).map { vec.metaDouble(it) })
         }
     }
 
@@ -46,39 +46,39 @@ class MetaDoubleTest {
         assertEquals(
             listOf(1.6842816E9, -86_400.0, -172_800.0, 0.0),
             DateMilliVector(al, false)
-                .metaDoubles(listOf(1_684_281_600_123L, -1L, -86_400_001L, 0L), DateMilliVector::getMetaDouble)
+                .metaDoubles(listOf(1_684_281_600_123L, -1L, -86_400_001L, 0L), DateMilliVector::metaDouble)
         )
     }
 
     @Test
     fun `a timestamp-local row is its epoch seconds in every unit`(al: BufferAllocator) =
-        assertEpochSeconds({ TimestampLocalVector(al, false, it) }, TimestampLocalVector::getMetaDouble)
+        assertEpochSeconds({ TimestampLocalVector(al, false, it) }, TimestampLocalVector::metaDouble)
 
     @Test
     fun `a timestamp-tz row is its epoch seconds in every unit, whatever its zone`(al: BufferAllocator) =
         assertEpochSeconds(
             { TimestampTzVector(al, false, it, ZoneId.of("America/New_York")) },
-            TimestampTzVector::getMetaDouble
+            TimestampTzVector::metaDouble
         )
 
     @Test
     fun `a duration row is its length in seconds in every unit`(al: BufferAllocator) =
-        assertEpochSeconds({ DurationVector(al, false, it) }, DurationVector::getMetaDouble)
+        assertEpochSeconds({ DurationVector(al, false, it) }, DurationVector::metaDouble)
 
     @Test
     fun `a time32 row is its seconds of the day, and a sub-millisecond unit is refused`(al: BufferAllocator) {
         assertEquals(
             listOf(45_296.0, 0.0),
-            Time32Vector(al, false, SECOND).metaDoubles(listOf(45_296L, 0L), Time32Vector::getMetaDouble)
+            Time32Vector(al, false, SECOND).metaDoubles(listOf(45_296L, 0L), Time32Vector::metaDouble)
         )
         assertEquals(
             listOf(45_296.789, 86_399.999),
-            Time32Vector(al, false, MILLISECOND).metaDoubles(listOf(45_296_789L, 86_399_999L), Time32Vector::getMetaDouble)
+            Time32Vector(al, false, MILLISECOND).metaDoubles(listOf(45_296_789L, 86_399_999L), Time32Vector::metaDouble)
         )
 
         Time32Vector(al, false, MICROSECOND).use { vec ->
             vec.writeInt(1)
-            assertThrows<IllegalStateException> { vec.getMetaDouble(0) }
+            assertThrows<IllegalStateException> { vec.metaDouble(0) }
         }
     }
 
@@ -86,17 +86,17 @@ class MetaDoubleTest {
     fun `a time64 row is its seconds of the day, and a unit coarser than micros is refused`(al: BufferAllocator) {
         assertEquals(
             listOf(45_296.789012, 0.0),
-            Time64Vector(al, false, MICROSECOND).metaDoubles(listOf(45_296_789_012L, 0L), Time64Vector::getMetaDouble)
+            Time64Vector(al, false, MICROSECOND).metaDoubles(listOf(45_296_789_012L, 0L), Time64Vector::metaDouble)
         )
         assertEquals(
             listOf(45_296.789012345, 86_399.999999999),
             Time64Vector(al, false, NANOSECOND)
-                .metaDoubles(listOf(45_296_789_012_345L, 86_399_999_999_999L), Time64Vector::getMetaDouble)
+                .metaDoubles(listOf(45_296_789_012_345L, 86_399_999_999_999L), Time64Vector::metaDouble)
         )
 
         Time64Vector(al, false, MILLISECOND).use { vec ->
             vec.writeLong(1)
-            assertThrows<IllegalStateException> { vec.getMetaDouble(0) }
+            assertThrows<IllegalStateException> { vec.metaDouble(0) }
         }
     }
 }

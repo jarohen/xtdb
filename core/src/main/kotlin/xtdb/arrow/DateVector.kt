@@ -8,12 +8,12 @@ import org.apache.arrow.vector.types.pojo.ArrowType
 import xtdb.api.error.Incorrect
 import xtdb.api.query.IKeyFn
 import xtdb.arrow.VectorIndirection.Mask
+import xtdb.metadata.metaDouble
 import xtdb.util.Hasher
 import java.time.Duration
 import java.time.LocalDate
 
 private val MILLIS_PER_DAY = Duration.ofDays(1).toMillis()
-private val SECONDS_PER_DAY = Duration.ofDays(1).toSeconds()
 
 private inline fun <R> LocalDate.inRangeOf(vec: Vector, f: () -> R): R =
     try {
@@ -52,9 +52,7 @@ class DateDayVector private constructor(
 
     override fun writeValue0(v: ValueReader) = writeInt(v.readInt())
 
-    fun getMetaDouble(idx: Int) = (getInt(idx) * SECONDS_PER_DAY).toDouble()
-
-    override fun hashCode0(idx: Int, hasher: Hasher) = hasher.hash(getMetaDouble(idx))
+    override fun hashCode0(idx: Int, hasher: Hasher) = hasher.hash(metaDouble(idx))
 
     override fun openSlice(al: BufferAllocator) =
         DateDayVector(al, valueCount, validityBuffer?.openSlice(al), dataBuffer.openSlice(al))
@@ -93,9 +91,7 @@ class DateMilliVector internal constructor(
 
     override fun writeValue0(v: ValueReader) = writeLong(v.readLong())
 
-    fun getMetaDouble(idx: Int) = (getEpochDay(idx) * SECONDS_PER_DAY).toDouble()
-
-    override fun hashCode0(idx: Int, hasher: Hasher) = hasher.hash(getMetaDouble(idx))
+    override fun hashCode0(idx: Int, hasher: Hasher) = hasher.hash(metaDouble(idx))
 
     override fun openSlice(al: BufferAllocator) =
         DateMilliVector(al, valueCount, validityBuffer?.openSlice(al), dataBuffer.openSlice(al))

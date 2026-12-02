@@ -13,6 +13,7 @@ import xtdb.api.error.Incorrect
 import xtdb.arrow.Vector.Companion.openVector
 import xtdb.arrow.VectorType.Companion.DATE_DAY
 import xtdb.arrow.VectorType.Scalar
+import xtdb.metadata.metaDouble
 import java.time.Duration
 import java.time.LocalDate
 
@@ -95,7 +96,7 @@ class DateVectorTest {
             Vector.fromList(al, dateMilli, dates).use { milliVec ->
                 dayVec as DateDayVector
                 milliVec as DateMilliVector
-                for (idx in dates.indices) assertEquals(dayVec.getMetaDouble(idx), milliVec.getMetaDouble(idx))
+                for (idx in dates.indices) assertEquals(dayVec.metaDouble(idx), milliVec.metaDouble(idx))
             }
         }
     }

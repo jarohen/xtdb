@@ -126,15 +126,15 @@ class ColumnMetadata(
             when (vec) {
                 is NumericVector -> numbers = numbers.over(vec, mask) { vec.getAsDouble(it) }
 
-                is DateDayVector -> dateTimes = dateTimes.over(vec, mask) { vec.getMetaDouble(it) }
-                is DateMilliVector -> dateTimes = dateTimes.over(vec, mask) { vec.getMetaDouble(it) }
-                is TimestampLocalVector -> dateTimes = dateTimes.over(vec, mask) { vec.getMetaDouble(it) }
-                is TimestampTzVector -> dateTimes = dateTimes.over(vec, mask) { vec.getMetaDouble(it) }
+                is DateDayVector -> dateTimes = dateTimes.over(vec, mask) { vec.metaDouble(it) }
+                is DateMilliVector -> dateTimes = dateTimes.over(vec, mask) { vec.metaDouble(it) }
+                is TimestampLocalVector -> dateTimes = dateTimes.over(vec, mask) { vec.metaDouble(it) }
+                is TimestampTzVector -> dateTimes = dateTimes.over(vec, mask) { vec.metaDouble(it) }
 
-                is Time32Vector -> times = times.over(vec, mask) { vec.getMetaDouble(it) }
-                is Time64Vector -> times = times.over(vec, mask) { vec.getMetaDouble(it) }
+                is Time32Vector -> times = times.over(vec, mask) { vec.metaDouble(it) }
+                is Time64Vector -> times = times.over(vec, mask) { vec.metaDouble(it) }
 
-                is DurationVector -> durations = durations.over(vec, mask) { vec.getMetaDouble(it) }
+                is DurationVector -> durations = durations.over(vec, mask) { vec.metaDouble(it) }
 
                 is FixedSizeBinaryVector -> bytes += vec to mask
 
