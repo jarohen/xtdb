@@ -14,9 +14,11 @@
            (org.roaringbitmap.buffer MutableRoaringBitmap)
            (xtdb Bytes)
            (xtdb.api ICursor)
-           (xtdb.arrow RelationReader VectorType)
+           (xtdb.arrow IntVector RelationReader VectorReader VectorType)
            (xtdb.bloom BloomUtils)
-           (xtdb.operator.join BuildSide BuildKeyFacts ComparatorFactory ComparatorFactory$Theta DiskHashJoin EveryRowMarkJoin JoinType JoinType$Mark JoinType$Mark$Spec$Compare JoinType$Mark$Spec$Exists JoinType$Mark$Spec$KeyedIn MemoryHashJoin)))
+           (xtdb.hash VectorHashesKt)
+           (xtdb.operator.join BuildSide BuildKeyFacts ComparatorFactory ComparatorFactory$Theta DiskHashJoin EveryRowMarkJoin JoinType JoinType$Mark JoinType$Mark$Spec$Compare JoinType$Mark$Spec$Exists JoinType$Mark$Spec$KeyedIn MemoryHashJoin)
+           (xtdb.util Hasher$Murmur3 Hasher$Xx)))
 
 (defmethod lp/ra-expr :cross-join [_]
   (s/cat :op #{:⨯ :cross-join}
@@ -173,21 +175,28 @@
                         (when on-build-rel (on-build-rel build-rel))))
    (.end build-side)))
 
-(defn- build-pushdowns [^BuildSide build-side, pushdown-blooms, pushdown-iids]
+(defn- add-bloom-positions! [^BufferAllocator allocator, ^MutableRoaringBitmap bloom, ^VectorReader col]
+  (with-open [xx-hashes (IntVector/open allocator false)
+              murmur3-hashes (IntVector/open allocator false)]
+    (VectorHashesKt/hashTo col xx-hashes (Hasher$Xx.) nil)
+    (VectorHashesKt/hashTo col murmur3-hashes (Hasher$Murmur3.) nil)
+    (.add bloom (BloomUtils/bloomPositions xx-hashes murmur3-hashes))))
+
+(defn- build-pushdowns [^BufferAllocator allocator, ^BuildSide build-side, pushdown-blooms, pushdown-iids]
   (when pushdown-blooms
     (let [build-rel (.getDataRel build-side)
           build-key-col-names (vec (.getKeyColNames build-side))]
       (dotimes [col-idx (count build-key-col-names)]
         (let [build-col-name (nth build-key-col-names col-idx)
               build-col (.vectorForOrNull build-rel (str build-col-name))
-              ^MutableRoaringBitmap pushdown-bloom (nth pushdown-blooms col-idx)
               ^SortedSet col-pushdown-iids (nth pushdown-iids col-idx)
               iid-col? (= "_iid" (name build-col-name))]
-          (dotimes [build-idx (.getRowCount build-rel)]
-            (when (and col-pushdown-iids (not (.isNull build-col build-idx)))
-              (let [v (.getObject build-col build-idx)]
-                (.add col-pushdown-iids (if iid-col? v (util/->iid v)))))
-            (.add pushdown-bloom ^ints (BloomUtils/bloomHashes build-col build-idx))))))))
+          (when col-pushdown-iids
+            (dotimes [build-idx (.getRowCount build-rel)]
+              (when-not (.isNull build-col build-idx)
+                (let [v (.getObject build-col build-idx)]
+                  (.add col-pushdown-iids (if iid-col? v (util/->iid v)))))))
+          (add-bloom-positions! allocator (nth pushdown-blooms col-idx) build-col))))))
 
 (defn- ->child-cursors [build-plan-side build-cursor probe-cursors]
   (if (= build-plan-side :left)
@@ -211,7 +220,7 @@
       (build-phase build-side build-cursor)
       (let [shuffle? (boolean (.getShuffle build-side))]
         (when-not shuffle?
-          (build-pushdowns build-side pushdown-blooms pushdown-iids))
+          (build-pushdowns allocator build-side pushdown-blooms pushdown-iids))
 
         (util/with-close-on-catch [probe-cursor (->probe-cursor (when (and (not shuffle?) pushdown-blooms)
                                                                   (zipmap (map symbol probe-key-cols) pushdown-blooms))
