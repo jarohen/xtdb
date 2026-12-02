@@ -116,6 +116,35 @@ class VectorHashesTest {
             RunEndEncodedVector(al, LongVector(al, true))
                 .also { vec -> listOf(10L to 3, null to 2, 20L to 1).forEach { (value, len) -> vec.writeRun(value, len) } }
         },
+        HashCase("list-of-nullables", Null, listOf(listOf(1L, null), emptyList<Long>(), null, listOf(null, null), listOf(3L))),
+        HashCase("list-of-lists", Null, listOf(listOf(listOf(1L), emptyList<Long>(), null), null, emptyList<Any>(), listOf(listOf(2L, null)))),
+        HashCase("list-of-unions", Null, listOf(listOf(1L, "x", null), null, listOf(mapOf("a" to 1L), listOf(2L)), emptyList<Any>())),
+        HashCase(
+            "struct-nested", Null,
+            listOf(
+                mapOf("a" to mapOf("b" to 1L), "c" to listOf(1L, 2L)), null,
+                mapOf("a" to null, "c" to emptyList<Long>()), mapOf("a" to mapOf("b" to null), "c" to null),
+                mapOf("c" to listOf(3L))
+            )
+        ),
+        HashCase("struct-with-union", Null, listOf(mapOf("a" to 1L), null, mapOf("a" to "x"), mapOf("a" to null), mapOf("a" to listOf(1L)))),
+        HashCase(
+            "union-nested", Null,
+            listOf(
+                1L, mapOf("a" to 1L, "b" to listOf("x")), null, listOf(listOf(1L), null),
+                mapOf("a" to null), "s", emptyList<Long>(), 2L, mapOf("a" to 2L, "b" to emptyList<String>())
+            )
+        ),
+        HashCase("map-nested", maybe(mapTypeOf(UTF8, maybe(I64))), listOf(mapOf("a" to null), emptyMap<String, Long>(), null, mapOf("b" to 1L, "c" to null))),
+        HashCase("fixed-size-list-of-nullables", maybe(listy(ArrowType.FixedSizeList(2), maybe(I64))), listOf(listOf(null, null), null, listOf(1L, 2L))),
+        HashCase("set-of-nullables", maybe(setTypeOf(maybe(I64))), listOf(setOf(1L, null), emptySet<Long>(), null, setOf<Long?>(null))),
+        HashCase("run-end-encoded-struct") { al ->
+            RunEndEncodedVector(al, Vector.fromList(al, Null, listOf(mapOf("a" to 0L))).also { it.clear() })
+                .also { vec ->
+                    listOf(mapOf("a" to 1L) to 2, null to 1, mapOf("a" to "x") to 3, mapOf("a" to null) to 1)
+                        .forEach { (value, len) -> vec.writeRun(value, len) }
+                }
+        },
         HashCase("all-null", Null, listOf(null, null)),
         HashCase("empty", Null, emptyList()),
     )
