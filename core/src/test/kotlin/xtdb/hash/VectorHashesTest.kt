@@ -7,6 +7,7 @@ import org.apache.arrow.vector.types.IntervalUnit
 import org.apache.arrow.vector.types.TimeUnit
 import org.apache.arrow.vector.types.pojo.ArrowType
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.fail
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import xtdb.arrow.IndirectVector
@@ -53,6 +54,8 @@ import xtdb.util.Hasher
 import java.math.BigDecimal
 import java.net.URI
 import java.nio.ByteBuffer
+import java.nio.file.Files
+import java.nio.file.Path
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
@@ -94,7 +97,7 @@ class VectorHashesTest {
         HashCase("interval-day-time", maybe(Scalar(ArrowType.Interval(IntervalUnit.DAY_TIME))), listOf(Interval(0, 3, 5_000_000), null)),
         HashCase("interval-mdn", maybe(INTERVAL_MDN), listOf(Interval(1, 2, 3), null)),
         HashCase("decimal", Null, listOf(BigDecimal("1.500"), null, BigDecimal("-22.125"))),
-        HashCase("uuid", Null, listOf(UUID.randomUUID(), null, UUID.randomUUID())),
+        HashCase("uuid", Null, listOf(UUID.fromString("5a6c1f0e-2b3d-4e8f-9a10-b2c3d4e5f607"), null, UUID.fromString("00000000-0000-0000-0000-000000000001"))),
         HashCase("uri", Null, listOf(URI("http://example.com"), null, URI("foo:bar"))),
         HashCase("keyword", maybe(KEYWORD), listOf(clojure.lang.Keyword.intern("a"), null)),
         HashCase("list", Null, listOf(listOf(1L, 2L), null, listOf("x"))),
@@ -118,6 +121,9 @@ class VectorHashesTest {
     )
 
     private val hashers = listOf(Hasher.Xx(), Hasher.Murmur3())
+
+    private val regenGolden = false // <<no-commit>>
+    private val goldenResource = "xtdb/hash/vector-hashes.txt"
 
     private fun VectorReader.bulkHashes(al: BufferAllocator, hasher: Hasher, sel: IntArray?) =
         IntVector.open(al, false).use { out ->
@@ -207,5 +213,27 @@ class VectorHashesTest {
                 }
             }
         }
+    }
+
+    @Test
+    fun `every case hashes, per row and in bulk, to its recorded golden values`(al: BufferAllocator) {
+        fun render(hashesOf: (Vector, Hasher) -> List<Int>) =
+            cases.flatMap { (label, open) ->
+                open(al).use { vec ->
+                    hashers.map { hasher -> "$label ${hasher::class.simpleName} ${hashesOf(vec, hasher).joinToString(" ")}".trimEnd() }
+                }
+            }.joinToString("\n", postfix = "\n")
+
+        val perRow = render { vec, hasher -> List(vec.valueCount) { vec.hashCode(it, hasher) } }
+        val bulk = render { vec, hasher -> vec.bulkHashes(al, hasher, null) }
+
+        if (regenGolden) {
+            Files.writeString(Path.of("src/test/resources", goldenResource), perRow)
+            fail<Unit>("regenerated $goldenResource - turn regenGolden off and re-run")
+        }
+
+        val golden = javaClass.classLoader.getResource(goldenResource)!!.readText()
+        assertEquals(golden, perRow, "per-row")
+        assertEquals(golden, bulk, "bulk")
     }
 }
