@@ -25,7 +25,7 @@ import org.apache.arrow.vector.complex.RunEndEncodedVector as ArrowRunEndEncoded
  */
 class RunEndEncodedVector private constructor(
     private val runEndsVector: IntegerVector,
-    private val valuesVector: Vector,
+    internal val valuesVector: Vector,
     override var valueCount: Int
 ) : Vector(), LongLongVectorReader {
 

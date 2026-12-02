@@ -24,7 +24,7 @@ internal fun TimeUnit.toLong(seconds: Long, nanos: Int): Long = when (this) {
 
 sealed class FixedWidthVector : MonoVector() {
 
-    protected abstract val al: BufferAllocator
+    internal abstract val al: BufferAllocator
     internal abstract val byteWidth: Int
 
     override val vectors: Iterable<Vector> = emptyList()

@@ -12,7 +12,7 @@ import xtdb.api.query.IKeyFn
 import xtdb.arrow.VectorType.Listy
 import xtdb.util.Hasher
 
-class MapVector(private val listVector: ListVector, private val keysSorted: Boolean) : MonoVector() {
+class MapVector(internal val listVector: ListVector, private val keysSorted: Boolean) : MonoVector() {
 
     override val arrowType = ArrowType.Map(keysSorted)
     override val monoType get() = Listy( ArrowType.Map(keysSorted), listVector.monoType.elType )
