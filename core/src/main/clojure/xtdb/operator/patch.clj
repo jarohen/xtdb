@@ -41,6 +41,7 @@
          :explain {:valid-from (pr-str valid-from)
                    :valid-to (pr-str valid-to)}
          :vec-types out-vec-types
+         :properties (.restrictTo (lp/properties inner-rel) ['_iid])
          :->cursor (fn [{:keys [^BufferAllocator allocator current-time] :as qopts} inner]
                      (let [valid-from (time/instant->micros (->instant (or valid-from [:literal current-time]) qopts))
                            valid-to (or (some-> valid-to (->instant qopts) time/instant->micros) Long/MAX_VALUE)]

@@ -54,6 +54,7 @@
        :explain {:prefix prefix, :columns (some-> columns pr-str)}
        :vec-types out-vec-types
        :stats (:stats emitted-child-relation)
+       :properties (.project (lp/properties emitted-child-relation) col-mapping)
        :col-mapping col-mapping
        :->cursor (fn [opts]
                    (lp/with-tracing :rename opts

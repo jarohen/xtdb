@@ -627,6 +627,7 @@
                                               (let [[to-column agg-form] (first agg)]
                                                 [to-column (pr-str agg-form)]))))}
            :vec-types out-vec-types
+           :properties (.restrictTo (lp/properties inner-rel) group-cols)
 
            :->cursor (fn [{:keys [allocator args schema]} in-cursor]
                        (util/with-close-on-catch [agg-specs (LinkedList.)]

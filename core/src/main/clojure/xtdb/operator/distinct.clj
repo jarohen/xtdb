@@ -69,6 +69,7 @@
                    {:op :distinct
                     :children [inner-rel]
                     :vec-types inner-vec-types
+                    :properties (:properties inner-rel)
                     :->cursor (fn [{:keys [allocator]} in-cursor]
                                 (DistinctCursor. allocator in-cursor
                                                  (->relation-map allocator

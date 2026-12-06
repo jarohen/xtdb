@@ -110,13 +110,25 @@
                                                     (when (= p-type :rename)
                                                       (let [[to-name from-name] (first arg)]
                                                         [to-name from-name]))))))]
-              (let [out-vec-types (projection-specs->vec-types projection-specs)]
+              (let [out-vec-types (projection-specs->vec-types projection-specs)
+                    passthrough-out->in (->> (concat (when append-columns?
+                                                       (for [col-name (keys inner-vec-types)] [:column col-name]))
+                                                     projections)
+                                             (reduce (fn [out->in [p-type arg]]
+                                                       (case p-type
+                                                         :column (assoc out->in arg arg)
+                                                         :rename (let [[to-name from-name] (first arg)] (assoc out->in to-name from-name))
+                                                         (:row-number-column :local-row-number-column :star :extend)
+                                                         (dissoc out->in (key (first arg)))))
+                                                     {}))]
                 {:op :project
                  :children [inner-rel]
                  :explain {:project (pr-str (into [] (map second) projections))
                            :append? (boolean append-columns?)}
                  :vec-types out-vec-types
                  :stats (:stats emitted-child-relation)
+                 :properties (when-not (some (comp #{:row-number-column :local-row-number-column} first) projections)
+                               (.project (lp/properties inner-rel) passthrough-out->in))
                  :col-mapping col-mapping
                  :->cursor (fn [opts in-cursor]
                              (ProjectCursor. in-cursor (open-projection-specs opts projection-specs)))}))))

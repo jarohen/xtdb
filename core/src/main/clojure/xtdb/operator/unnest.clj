@@ -117,6 +117,8 @@
                                   :to to-col
                                   :ordinality ordinality-column}
                         :vec-types out-vec-types
+                        :properties (.restrictTo (lp/properties inner-rel)
+                                                 (remove #{to-col ordinality-column} (keys vec-types)))
                         :->cursor (fn [{:keys [allocator]} in-cursor]
                                     (UnnestCursor. allocator in-cursor
                                                    (str from-col) (str to-col) unnest-type

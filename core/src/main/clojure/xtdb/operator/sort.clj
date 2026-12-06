@@ -53,6 +53,7 @@
                       :limit (some-> (second limit) pr-str)}
                      (into {} (filter val)))
        :vec-types vec-types
+       :properties (when-not (or skip limit) (:properties inner-rel))
        :->cursor (fn [{:keys [allocator args]} in-cursor]
                    (let [skip-n (resolve-arg skip args 0)
                          limit-n (resolve-arg limit args Long/MAX_VALUE)]

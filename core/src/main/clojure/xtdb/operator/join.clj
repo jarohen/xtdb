@@ -16,6 +16,7 @@
            (xtdb.api ICursor)
            (xtdb.arrow RelationReader VectorType)
            (xtdb.bloom BloomUtils)
+           (xtdb.operator IidDerivation)
            (xtdb.operator.join BuildSide BuildKeyFacts ComparatorFactory ComparatorFactory$Theta DiskHashJoin EveryRowMarkJoin JoinType JoinType$Mark JoinType$Mark$Spec$Compare JoinType$Mark$Spec$Exists JoinType$Mark$Spec$KeyedIn MemoryHashJoin)))
 
 (defmethod lp/ra-expr :cross-join [_]
@@ -157,6 +158,7 @@
         {:op :cross-join
          :children [left-rel right-rel]
          :vec-types out-vec-types
+         :properties (.crossedWith (lp/properties left-rel) (lp/properties right-rel))
          :->cursor (fn [{:keys [allocator]} left-cursor right-cursor]
                      (CrossJoinCursor. allocator left-cursor right-cursor (ArrayList.) nil nil))}))))
 
@@ -173,7 +175,7 @@
                         (when on-build-rel (on-build-rel build-rel))))
    (.end build-side)))
 
-(defn- build-pushdowns [^BufferAllocator allocator, ^BuildSide build-side, pushdown-blooms, pushdown-iids]
+(defn- build-pushdowns [^BufferAllocator allocator, ^BuildSide build-side, pushdown-blooms, pushdown-iids, iid-derivations]
   (when pushdown-blooms
     (let [build-rel (.getDataRel build-side)
           build-key-col-names (vec (.getKeyColNames build-side))]
@@ -182,12 +184,19 @@
               build-col (.vectorForOrNull build-rel (str build-col-name))
               ^MutableRoaringBitmap pushdown-bloom (nth pushdown-blooms col-idx)
               ^SortedSet col-pushdown-iids (nth pushdown-iids col-idx)
-              iid-col? (= "_iid" (name build-col-name))]
+              ^IidDerivation iid-derivation (nth iid-derivations col-idx)
+              row-count (.getRowCount build-rel)]
           (when col-pushdown-iids
-            (dotimes [build-idx (.getRowCount build-rel)]
-              (when-not (.isNull build-col build-idx)
-                (let [v (.getObject build-col build-idx)]
-                  (.add col-pushdown-iids (if iid-col? v (util/->iid v)))))))
+            (loop [build-idx 0]
+              (when (< build-idx row-count)
+                (if (.isNull build-col build-idx)
+                  (recur (inc build-idx))
+                  (if-let [iid (.iidOf iid-derivation (.getObject build-col build-idx))]
+                    (do
+                      (.add col-pushdown-iids iid)
+                      (recur (inc build-idx)))
+                    ;; the scan reads an empty set as no IID restriction
+                    (.clear col-pushdown-iids))))))
           (.add pushdown-bloom (BloomUtils/bloomPositions build-col allocator nil)))))))
 
 (defn- ->child-cursors [build-plan-side build-cursor probe-cursors]
@@ -199,7 +208,7 @@
                      ^BuildSide build-side, ^ICursor build-cursor, build-plan-side
                      probe-vec-types probe-key-cols ->probe-cursor
                      ^:unsynchronized-mutable ^ICursor hash-join-cursor
-                     pushdown-blooms, ^Set pushdown-iids
+                     pushdown-blooms, ^Set pushdown-iids, iid-derivations
                      ^ComparatorFactory cmp-factory, ^JoinType join-type]
   ICursor
   (getCursorType [_] (.getJoinTypeName join-type))
@@ -212,7 +221,7 @@
       (build-phase build-side build-cursor)
       (let [shuffle? (boolean (.getShuffle build-side))]
         (when-not shuffle?
-          (build-pushdowns allocator build-side pushdown-blooms pushdown-iids))
+          (build-pushdowns allocator build-side pushdown-blooms pushdown-iids iid-derivations))
 
         (util/with-close-on-catch [probe-cursor (->probe-cursor (when (and (not shuffle?) pushdown-blooms)
                                                                   (zipmap (map symbol probe-key-cols) pushdown-blooms))
@@ -368,6 +377,7 @@
           :right [right-vec-types-proj right-key-col-names ->right-project-cursor
                   left-vec-types-proj left-key-col-names ->left-project-cursor])
 
+        probe-props (lp/properties (case build-plan-side :left right :right left))
         merged-vec-types (merge-vec-types-fn left-vec-types-proj right-vec-types-proj)
         output-projections (->> (set/difference (set (keys merged-vec-types))
                                                 (into #{} (comp (mapcat (juxt :left :right))
@@ -390,6 +400,13 @@
     {:op op
 
      :children [left right]
+     :properties (let [out-cols (set (keys (project/projection-specs->vec-types output-projections)))
+                       left-props (.restrictTo (lp/properties left) out-cols)
+                       right-props (.restrictTo (lp/properties right) out-cols)]
+                   (case join-type
+                     ;; pruning a single join's right input could hide its more-than-one-row error
+                     (::semi-join ::anti-semi-join ::mark-join ::single-join) left-props
+                     (::inner-join ::left-outer-join ::left-outer-join-flipped ::full-outer-join) (.crossedWith left-props right-props)))
      :explain (cond-> {:condition (pr-str (mapv second condition))}
                 mark-condition (assoc :mark (pr-str mark-condition)))
 
@@ -422,10 +439,8 @@
                                                     our-pushdown-iids (update :pushdown-iids (fnil into {}) our-pushdown-iids))))]
                           (let [pushdown-blooms (when pushdown-blooms?
                                                   (vec (repeatedly (count build-key-col-names) #(MutableRoaringBitmap.))))
-                                pushdown-iids (->> probe-key-col-names
-                                                   (mapv (fn [col-name]
-                                                           (when (#{"_id" "_iid"} (name col-name))
-                                                             (TreeSet. Bytes/COMPARATOR)))))
+                                iid-derivations (mapv #(.iidDerivation probe-props %) probe-key-col-names)
+                                pushdown-iids (mapv #(when % (TreeSet. Bytes/COMPARATOR)) iid-derivations)
                                 cmp-factory (->cmp-factory {:build-vec-types build-vec-types
                                                             :probe-vec-types probe-vec-types
                                                             :key-col-names probe-key-col-names
@@ -439,7 +454,7 @@
                               (JoinCursor. allocator build-side build-cursor build-plan-side
                                            probe-vec-types probe-key-col-names
                                            ->probe-cursor-with-pushdowns nil
-                                           pushdown-blooms pushdown-iids cmp-factory
+                                           pushdown-blooms pushdown-iids iid-derivations cmp-factory
                                            (case join-type
                                              ::inner-join JoinType/INNER
                                              ::left-outer-join JoinType/LEFT_OUTER

@@ -17,6 +17,7 @@
             [xtdb.util :as util]
             [xtdb.vector.writer :as vw])
   (:import (clojure.lang MapEntry)
+           (xtdb.operator RelationProperties)
            java.time.Instant
            (java.util LinkedList SortedSet TreeSet)
            (java.util.function IntPredicate Predicate)
@@ -309,6 +310,11 @@
 
          :vec-types (->> vec-types (into {} (keep (fn [[k v]] (when v [k v])))))
          :stats {:row-count row-count}
+         :properties (if (or (log-tables/log-table table)
+                             (block-tables/block-table table)
+                             (info-schema/derived-table table))
+                       RelationProperties/NONE
+                       (RelationProperties/ofScan db-name table (vec (keys vec-types))))
          :->cursor (fn [{:keys [allocator, query-source, db-cat, dbs, snaps, system-time-basis, schema, args
                                 pushdown-blooms pushdown-iids] :as opts}]
                      (let [^IQuerySource$QueryDatabase db (db-or-throw dbs db-name)

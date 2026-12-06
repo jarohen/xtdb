@@ -246,6 +246,9 @@
                                                     (let [[to-column {:keys [window-agg]}] (first p)]
                                                       [to-column (pr-str window-agg)]))))}
            :vec-types out-vec-types
+           :properties (.restrictTo (lp/properties inner-rel)
+                                    (remove (set (map #(.getToColumnName ^IWindowFnSpecFactory %) window-fn-factories))
+                                            partition-cols))
 
            :->cursor (fn [{:keys [allocator]} in-cursor]
                        (util/with-close-on-catch [window-fn-specs (LinkedList.)]

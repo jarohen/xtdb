@@ -11,7 +11,8 @@
            java.time.temporal.Temporal
            java.util.Date
            org.apache.arrow.memory.BufferAllocator
-           xtdb.api.ICursor))
+           xtdb.api.ICursor
+           xtdb.operator.RelationProperties))
 
 (defn ->col-sym
   ([n]
@@ -166,6 +167,11 @@
                                             (update :pushdown-blooms update-keys #(get col-mapping % %))
                                             (update :pushdown-iids update-keys #(get col-mapping % %))))))))
     (dissoc emitted-rel :col-mapping)))
+
+(defn properties
+  "The `RelationProperties` an emitted relation declares under `:properties` - `NONE` where it declares none."
+  ^RelationProperties [emitted-rel]
+  (or (:properties emitted-rel) RelationProperties/NONE))
 
 (defn binary-expr {:style/indent 2} [{->left-cursor :->cursor, :as left} {->right-cursor :->cursor, :as right} f]
   (let [{:keys [op] :as rel} (f left right)]

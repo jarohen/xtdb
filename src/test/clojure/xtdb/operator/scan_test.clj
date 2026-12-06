@@ -721,6 +721,108 @@
         (t/is (= "col" (:column (first (:pushdowns probe-scan))))
               "pushdown should be keyed by scan's column name, not project's")))))
 
+(deftest test-iid-pushdown-follows-provenance
+  (xt/execute-tx tu/*node* (concat [[:put-docs :foo {:xt/id 0, :k 7}]
+                                    [:put-docs :baz {:xt/id 0, :d 7.0}]]
+                                   (for [i (range 100)] [:put-docs :bar {:xt/id i, :v (str "v" i)}])))
+
+  (letfn [(bar-scan [ra-query]
+            (->> (tu/query-ra ra-query {:node tu/*node* :explain-analyze? true})
+                 (filter #(and (= :scan (:op %))
+                               (= "public.bar" (get-in % [:attributes :scan-source]))))
+                 first))
+          (iid-pushdowns [scan]
+            (->> (:pushdowns scan) (keep #(some-> (:iids %) (assoc :column (:column %))))))]
+
+    (t/testing "_id renamed at the join - project rename on top of a prefix rename"
+      (let [ra-query '[:join {:conditions [{k b/oid}]}
+                       [:scan {:db-name "xtdb", :table #xt/table foo, :columns [k]}]
+                       [:rename {:prefix b}
+                        [:project {:projections [{oid _id} v]}
+                         [:select {:predicate (> _id -1)}
+                          [:scan {:db-name "xtdb", :table #xt/table bar, :columns [_id v]}]]]]]
+            scan (bar-scan ra-query)]
+        (t/is (= [{:k 7, :b/oid 7, :b/v "v7"}] (tu/query-ra ra-query {:node tu/*node*})))
+        (t/is (= [{:column "_id", :count 1}] (iid-pushdowns scan)))
+        (t/is (= 1 (:row-count scan)))))
+
+    (t/testing "_id grouped by, then renamed"
+      (let [ra-query '[:join {:conditions [{k b/_id}]}
+                       [:scan {:db-name "xtdb", :table #xt/table foo, :columns [k]}]
+                       [:rename {:prefix b}
+                        [:group-by {:columns [_id {n (count v)}]}
+                         [:scan {:db-name "xtdb", :table #xt/table bar, :columns [_id v]}]]]]]
+        (t/is (= [{:k 7, :b/-id 7, :b/n 1}] (tu/query-ra ra-query {:node tu/*node*})))
+        (t/is (= 1 (:row-count (bar-scan ra-query))))))
+
+    (t/testing "a column computed from _id, even one named _id, gets no IID set"
+      (let [ra-query '[:join {:conditions [{k _id}]}
+                       [:scan {:db-name "xtdb", :table #xt/table foo, :columns [k]}]
+                       [:project {:projections [{_id (- _id 1)} v]}
+                        [:scan {:db-name "xtdb", :table #xt/table bar, :columns [_id v]}]]]]
+        (t/is (= [{:k 7, :xt/id 7, :v "v8"}] (tu/query-ra ra-query {:node tu/*node*})))
+        (t/is (empty? (iid-pushdowns (bar-scan ra-query))))))
+
+    (t/testing "a window keeps _id's source only where it partitions by it"
+      (let [->query (fn [window-spec]
+                      [:join '{:conditions [{k oid}]}
+                       '[:scan {:db-name "xtdb", :table #xt/table foo, :columns [k]}]
+                       [:window {:windows {'w window-spec}
+                                 :projections '[{rn {:window-name w, :window-agg (row-number)}}]}
+                        '[:project {:projections [{oid _id}]}
+                          [:scan {:db-name "xtdb", :table #xt/table bar, :columns [_id]}]]]])]
+        (let [ra-query (->query '{:order-specs [[oid]]})]
+          (t/is (= [{:k 7, :oid 7, :rn 8}] (tu/query-ra ra-query {:node tu/*node*})))
+          (t/is (empty? (iid-pushdowns (bar-scan ra-query)))))
+
+        (let [ra-query (->query '{:partition-cols [oid], :order-specs [[oid]]})]
+          (t/is (= [{:k 7, :oid 7, :rn 1}] (tu/query-ra ra-query {:node tu/*node*})))
+          (t/is (= [{:column "_id", :count 1}] (iid-pushdowns (bar-scan ra-query)))))))
+
+    (t/testing "a project numbering its rows keeps no source"
+      (let [numbered '[:project {:projections [_id {rn (row-number)}]}
+                       [:scan {:db-name "xtdb", :table #xt/table bar, :columns [_id]}]]
+            ra-query [:join '{:conditions [{k _id}]}
+                      '[:scan {:db-name "xtdb", :table #xt/table foo, :columns [k]}]
+                      numbered]
+            rn-of-7 (->> (tu/query-ra numbered {:node tu/*node*})
+                         (some #(when (= 7 (:xt/id %)) (:rn %))))]
+        (t/is (= [{:k 7, :xt/id 7, :rn rn-of-7}] (tu/query-ra ra-query {:node tu/*node*})))
+        (t/is (empty? (iid-pushdowns (bar-scan ra-query))))))
+
+    (t/testing "a sort with a limit keeps no source"
+      (let [ra-query '[:join {:conditions [{k _id}]}
+                       [:scan {:db-name "xtdb", :table #xt/table foo, :columns [k]}]
+                       [:sort {:order-specs [[_id]], :limit 5}
+                        [:scan {:db-name "xtdb", :table #xt/table bar, :columns [_id]}]]]]
+        (t/is (= [] (tu/query-ra ra-query {:node tu/*node*})))
+        (t/is (empty? (iid-pushdowns (bar-scan ra-query))))))
+
+    (t/testing "a build key that holds no valid id leaves the scan unpruned"
+      (let [ra-query '[:join {:conditions [{d oid}]}
+                       [:scan {:db-name "xtdb", :table #xt/table baz, :columns [d]}]
+                       [:project {:projections [{oid _id} v]}
+                        [:scan {:db-name "xtdb", :table #xt/table bar, :columns [_id v]}]]]
+            scan (bar-scan ra-query)]
+        (t/is (= [{:column "_id", :count 0}] (iid-pushdowns scan)))
+        (t/is (= 100 (:row-count scan)))))
+
+    (t/testing "PATCH's existing versions, read through patch-gaps, are pruned by _iid"
+      (let [ra-query '[:left-outer-join {:conditions [{new/_iid old/_iid}]}
+                       [:rename {:prefix new}
+                        [:project {:projections [{_iid (_iid _id)}]}
+                         [:table {:rows [{:_id 3}]}]]]
+                       [:rename {:prefix old}
+                        [:patch-gaps {:valid-from nil, :valid-to nil}
+                         [:project {:projections [_iid _valid_from _valid_to {doc {:v v}}]}
+                          [:sort {:order-specs [[_iid] [_valid_from]]}
+                           [:scan {:db-name "xtdb", :table #xt/table bar
+                                   :for-valid-time [:in nil nil]
+                                   :columns [_iid _valid_from _valid_to v]}]]]]]]
+            scan (bar-scan ra-query)]
+        (t/is (= [{:column "_iid", :count 1}] (iid-pushdowns scan)))
+        (t/is (= 1 (:row-count scan)))))))
+
 (deftest duplicate-rows-2815
   (let [page-limit 16]
     (with-open [node (xtn/start-node (merge tu/*node-opts* {:indexer {:page-limit page-limit}}))]

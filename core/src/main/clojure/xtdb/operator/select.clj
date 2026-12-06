@@ -23,6 +23,7 @@
               selector (expr/->expression-selection-spec (expr/form->expr predicate input-types) input-types)]
           {:op :select
            :stats inner-stats
+           :properties (:properties inner-rel)
            :children [inner-rel]
            :explain {:predicate (pr-str predicate)}
            :vec-types inner-vec-types
