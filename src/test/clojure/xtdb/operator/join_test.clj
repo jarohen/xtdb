@@ -1556,7 +1556,7 @@
 
     (let [blooms [(MutableRoaringBitmap.) (MutableRoaringBitmap.)]
           build-rel (.getDataRel build-side)]
-      (#'join/build-pushdowns tu/*allocator* build-side blooms [nil nil])
+      (#'join/build-pushdowns tu/*allocator* build-side blooms true [nil nil])
 
       (doseq [[col-name bloom] (map vector ["k" "s"] blooms)
               :let [col (.vectorFor build-rel col-name)]]

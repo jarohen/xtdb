@@ -700,6 +700,22 @@
         (t/is (= 1 (:page-count probe-scan))
               "bloom filter should reduce probe-side to 1 page")))))
 
+(deftest no-pushdown-bloom-for-build-sides-too-large-to-prune
+  (xt/execute-tx tu/*node* (for [i (range 2000)] [:put-docs :xt-docs {:xt/id i, :col i}]))
+  (tu/flush-block! tu/*node*)
+
+  (let [ra-query '[:join {:conditions [{_id _id}]}
+                   [:scan {:db-name "xtdb", :table #xt/table xt_docs, :columns [_id]}]
+                   [:scan {:db-name "xtdb", :table #xt/table xt_docs, :columns [_id col]}]]
+        probe-scan (->> (tu/query-ra ra-query {:node tu/*node* :explain-analyze? true})
+                        (filter (comp #{:scan} :op))
+                        second)]
+
+    (t/is (= 2000 (count (tu/query-ra ra-query {:node tu/*node*}))))
+
+    (t/is (= [{:column "_id", :iids {:count 2000}}] (:pushdowns probe-scan))
+          "the probe scan keeps its IID pushdown, but isn't given a bloom")))
+
 (deftest test-pushdown-blooms-through-project
   (xt/execute-tx tu/*node* [[:put-docs :xt-docs {:xt/id :foo, :col "foo"}]
                             [:put-docs :xt-docs {:xt/id :bar, :col "bar"}]

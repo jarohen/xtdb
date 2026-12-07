@@ -13,7 +13,7 @@
            (org.apache.arrow.memory BufferAllocator)
            (org.roaringbitmap.buffer MutableRoaringBitmap)
            (xtdb Bytes)
-           (xtdb.api ICursor)
+           (xtdb.api ICursor IndexerConfig)
            (xtdb.arrow RelationReader VectorType)
            (xtdb.bloom BloomUtils)
            (xtdb.operator.join BuildSide BuildKeyFacts ComparatorFactory ComparatorFactory$Theta DiskHashJoin EveryRowMarkJoin JoinType JoinType$Mark JoinType$Mark$Spec$Compare JoinType$Mark$Spec$Exists JoinType$Mark$Spec$KeyedIn MemoryHashJoin)))
@@ -173,7 +173,16 @@
                         (when on-build-rel (on-build-rel build-rel))))
    (.end build-side)))
 
-(defn- build-pushdowns [^BufferAllocator allocator, ^BuildSide build-side, pushdown-blooms, pushdown-iids]
+;; A page of `page-limit` distinct keys passes the build's bloom of `build-rows * K` bits with probability ~ 1 - exp(-build-rows * K^2 * page-limit / 2^BLOOM_BITS).
+;; Past this many build rows, a full page is pruned less than e^-8 (~0.03%) of the time.
+(def ^:private max-pruning-bloom-build-rows
+  (quot (* 8 (bit-shift-left 1 BloomUtils/BLOOM_BITS))
+        (* BloomUtils/BLOOM_K BloomUtils/BLOOM_K (.getPageLimit (IndexerConfig.)))))
+
+(defn- bloom-prunes? [^BuildSide build-side]
+  (<= (.getRowCount (.getDataRel build-side)) (long max-pruning-bloom-build-rows)))
+
+(defn- build-pushdowns [^BufferAllocator allocator, ^BuildSide build-side, pushdown-blooms, blooms?, pushdown-iids]
   (when pushdown-blooms
     (let [build-rel (.getDataRel build-side)
           build-key-col-names (vec (.getKeyColNames build-side))]
@@ -188,7 +197,8 @@
               (when-not (.isNull build-col build-idx)
                 (let [v (.getObject build-col build-idx)]
                   (.add col-pushdown-iids (if iid-col? v (util/->iid v)))))))
-          (.add pushdown-bloom (BloomUtils/bloomPositions build-col allocator nil)))))))
+          (when blooms?
+            (.add pushdown-bloom (BloomUtils/bloomPositions build-col allocator nil))))))))
 
 (defn- ->child-cursors [build-plan-side build-cursor probe-cursors]
   (if (= build-plan-side :left)
@@ -210,11 +220,12 @@
   (tryAdvance [this c]
     (when-not hash-join-cursor
       (build-phase build-side build-cursor)
-      (let [shuffle? (boolean (.getShuffle build-side))]
+      (let [shuffle? (boolean (.getShuffle build-side))
+            blooms? (and (not shuffle?) pushdown-blooms (bloom-prunes? build-side))]
         (when-not shuffle?
-          (build-pushdowns allocator build-side pushdown-blooms pushdown-iids))
+          (build-pushdowns allocator build-side pushdown-blooms blooms? pushdown-iids))
 
-        (util/with-close-on-catch [probe-cursor (->probe-cursor (when (and (not shuffle?) pushdown-blooms)
+        (util/with-close-on-catch [probe-cursor (->probe-cursor (when blooms?
                                                                   (zipmap (map symbol probe-key-cols) pushdown-blooms))
                                                                 (when (and (not shuffle?) pushdown-iids)
                                                                   (zipmap (map symbol probe-key-cols) pushdown-iids)))]
