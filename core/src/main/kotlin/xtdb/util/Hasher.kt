@@ -154,7 +154,18 @@ abstract class Hasher {
         }
     }
 
+    /**
+     * Not thread-safe: [hash] over an [ArrowBuf] stages its bytes in a scratch array that is reused between calls.
+     */
     class Murmur3 : Hasher() {
+        private var scratch = ByteArray(16)
+
         override fun hash(value: ByteArray) = MurmurHash3.hash32x86(value)
+
+        override fun hash(buf: ArrowBuf, offset: Int, length: Int): Int {
+            if (scratch.size < length) scratch = ByteArray(length)
+            buf.getBytes(offset.toLong(), scratch, 0, length)
+            return MurmurHash3.hash32x86(scratch, 0, length, 0)
+        }
     }
 }

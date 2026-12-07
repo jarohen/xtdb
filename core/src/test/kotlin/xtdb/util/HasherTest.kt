@@ -75,6 +75,22 @@ class HasherTest {
     }
     
     @Test
+    fun `Murmur3 over an ArrowBuf range hashes the bytes of that range, across calls of varying length`(al: BufferAllocator) = runTest {
+        val hasher = Hasher.Murmur3()
+
+        checkAll(1000, Arb.byteArray(Arb.int(0..1000), Arb.byte()), Arb.int(0..8)) { bytes, pad ->
+            al.buffer(bytes.size.toLong() + pad).use { buf ->
+                buf.setBytes(pad.toLong(), bytes)
+
+                assertEquals(
+                    Hasher.Murmur3().hash(bytes), hasher.hash(buf, pad, bytes.size),
+                    "Hash mismatch for ArrowBuf range of length ${bytes.size} at offset $pad"
+                )
+            }
+        }
+    }
+
+    @Test
     fun `test XXHash32 with ArrowBuf matches original implementation`(al: BufferAllocator) = runTest {
         checkAll(1000, Arb.byteArray(Arb.int(0..1000), Arb.byte()), Arb.int()) { bytes, seed ->
             al.buffer(bytes.size.toLong()).use { buf ->
