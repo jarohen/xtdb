@@ -12,6 +12,7 @@ import xtdb.operator.scan.BitemporalConsumer.RelBuilder
 import xtdb.segment.MergeTask
 import xtdb.segment.Segment
 import xtdb.trie.ColumnName
+import xtdb.trie.EventColumns
 import xtdb.trie.EventRowPointer
 import xtdb.trie.LeafPointer
 import xtdb.util.TemporalBounds
@@ -54,6 +55,7 @@ class ScanCursor(
     private val spareContentSels = ArrayDeque<IntArrayList>()
 
     private inner class OpenPage(val loadedRowCount: Int, val rel: RelationReader) : AutoCloseable {
+        val eventColumns by lazy(LazyThreadSafetyMode.NONE) { EventColumns(rel) }
         private val contentSel = spareContentSels.poll() ?: IntArrayList()
         val out = RelBuilder.open(al, rel, colNames, contentSel)
 
@@ -96,7 +98,7 @@ class ScanCursor(
             metrics.addRowsRead(pages.sumOf { it.loadedRowCount.toLong() })
 
             val pointers = pages.mapIndexedNotNull { idx, page ->
-                EventRowPointer(page.rel, task.path).takeIf { it.isValid() }?.let { LeafPointer(it, idx) }
+                EventRowPointer(page.eventColumns, task.path).takeIf { it.isValid() }?.let { LeafPointer(it, idx) }
             }
 
             val merge = EntityMerge(pointers)

@@ -6,17 +6,33 @@ import xtdb.arrow.LongLongVectorReader
 import xtdb.arrow.RelationReader
 import java.lang.Long.compareUnsigned
 
-class EventRowPointer(private val relReader: RelationReader, path: ByteArray) {
-    private val iidReader = relReader["_iid"] as LongLongVectorReader
+/**
+ * The event columns of one page, shared by every [EventRowPointer] over it.
+ */
+class EventColumns(relReader: RelationReader) {
+    internal val rowCount = relReader.rowCount
+    internal val iidReader = relReader["_iid"] as LongLongVectorReader
 
-    private val sysFromReader = relReader["_system_from"]
-    private val validFromReader = relReader["_valid_from"]
-    private val validToReader = relReader["_valid_to"]
+    internal val sysFromReader = relReader["_system_from"]
+    internal val validFromReader = relReader["_valid_from"]
+    internal val validToReader = relReader["_valid_to"]
 
-    private val opReader = relReader["op"]
+    internal val opReader = relReader["op"]
 
     // type ids differ between pages: `put` is 0 in one and 2 in another
-    private val opsByTypeId = opReader.legNames!!.map(EventOp::ofLegOrNull).toTypedArray()
+    internal val opsByTypeId = opReader.legNames!!.map(EventOp::ofLegOrNull).toTypedArray()
+}
+
+class EventRowPointer(columns: EventColumns, path: ByteArray) {
+    constructor(relReader: RelationReader, path: ByteArray) : this(EventColumns(relReader), path)
+
+    private val rowCount = columns.rowCount
+    private val iidReader = columns.iidReader
+    private val sysFromReader = columns.sysFromReader
+    private val validFromReader = columns.validFromReader
+    private val validToReader = columns.validToReader
+    private val opReader = columns.opReader
+    private val opsByTypeId = columns.opsByTypeId
 
     var iidHigh: Long = -1
         private set
@@ -29,11 +45,12 @@ class EventRowPointer(private val relReader: RelationReader, path: ByteArray) {
 
     private fun indexOf(path: ByteArray): Int {
         var left = 0
-        var right = relReader.rowCount
+        var right = rowCount
         var mid: Int
+        val probe = ArrowBufPointer()
         while (left < right) {
             mid = (left + right) / 2
-            if (Bucketer.DEFAULT.compareToPath(iidReader.getPointer(mid), path) < 0) left = mid + 1
+            if (Bucketer.DEFAULT.compareToPath(iidReader.getPointer(mid, probe), path) < 0) left = mid + 1
             else right = mid
         }
 
@@ -45,7 +62,7 @@ class EventRowPointer(private val relReader: RelationReader, path: ByteArray) {
     var index: Int = -1
         private set(value) {
             field = value
-            if (value < relReader.rowCount) {
+            if (value < rowCount) {
                 if (value >= iidRunEnd) {
                     iidHigh = iidReader.getLongLongHigh(value)
                     iidLow = iidReader.getLongLongLow(value)
@@ -60,7 +77,7 @@ class EventRowPointer(private val relReader: RelationReader, path: ByteArray) {
         index = indexOf(path)
     }
 
-    val maxIndex: Int = Bucketer.DEFAULT.incrementPath(path)?.let { indexOf(it) } ?: relReader.rowCount
+    val maxIndex: Int = Bucketer.DEFAULT.incrementPath(path)?.let { indexOf(it) } ?: rowCount
 
     fun nextIndex() = ++index
 

@@ -88,6 +88,40 @@ class EventRowPointerTest {
     }
 
     @Test
+    fun `pointers over one page's event columns advance independently`() {
+        RootAllocator().use { al ->
+            Trie.openLogDataWriter(al).use { rel ->
+                rel.writeEvents(ops)
+
+                val columns = EventColumns(rel)
+                val first = EventRowPointer(columns, ByteArray(0))
+                val second = EventRowPointer(columns, ByteArray(0))
+
+                val firstOps = mutableListOf<EventOp>()
+                val secondOps = mutableListOf<EventOp>()
+
+                while (first.isValid()) {
+                    firstOps.add(first.op)
+                    first.nextIndex()
+
+                    if (second.isValid() && firstOps.size % 2 == 0) {
+                        secondOps.add(second.op)
+                        second.nextIndex()
+                    }
+                }
+
+                while (second.isValid()) {
+                    secondOps.add(second.op)
+                    second.nextIndex()
+                }
+
+                assertEquals(ops, firstOps)
+                assertEquals(ops, secondOps)
+            }
+        }
+    }
+
+    @Test
     fun `a leg that isn't an op fails only the row that carries it`() {
         RootAllocator().use { al ->
             Trie.openLogDataWriter(al).use { rel ->
